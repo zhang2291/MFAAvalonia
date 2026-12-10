@@ -1,37 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:fluent="clr-namespace:FluentIcons.Avalonia.Fluent;assembly=FluentIcons.Avalonia.Fluent"
-             x:Class="MFAAvalonia.Views.Pages.InventoryView" x:CompileBindings="False" FontSize="14">
-  <UserControl.Styles>
-    <Style Selector="Border.card">
-      <Setter Property="Background" Value="{DynamicResource SukiCardBackground}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource SukiControlBorderBrush}" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="12" />
-      <Setter Property="Padding" Value="14,12" />
-    </Style>
-    <Style Selector="Button.tool">
-      <Setter Property="FontSize" Value="13" />
-      <Setter Property="MinHeight" Value="32" />
-      <Setter Property="Height" Value="32" />
-      <Setter Property="Padding" Value="12,4" />
-    </Style>
-    <Style Selector="Button.pill">
-      <Setter Property="FontSize" Value="12" />
-      <Setter Property="MinHeight" Value="28" />
-      <Setter Property="Height" Value="28" />
-      <Setter Property="Padding" Value="11,2" />
-      <Setter Property="CornerRadius" Value="14" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="BorderBrush" Value="{DynamicResource SukiControlBorderBrush}" />
-      <Setter Property="Background" Value="Transparent" />
-    </Style>
-    <Style Selector="Button.pill.active">
-      <Setter Property="Background" Value="{DynamicResource SukiPrimaryColor}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource SukiPrimaryColor}" />
-      <Setter Property="Foreground" Value="White" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-    </Style>
-  </UserControl.Styles>
+             x:Class="MFAAvalonia.Views.Pages.InventoryView" x:CompileBindings="False" Classes="precision-page" FontSize="14">
 
   <Grid Margin="20,16" RowDefinitions="Auto,Auto,Auto,Auto,Auto,*" RowSpacing="12">
     <!-- 顶栏：标题 + 快照时间 + 操作按钮 -->
@@ -86,11 +55,11 @@
     </Grid>
 
     <!-- 状态提示条（无提示时不占空间） -->
-    <Border Grid.Row="1" x:Name="StatusBanner" IsVisible="False" Background="#1D16A34A" BorderBrush="#5016A34A"
+    <Border Grid.Row="1" x:Name="StatusBanner" Classes="precision-status" IsVisible="False"
             BorderThickness="1" CornerRadius="10" Padding="12,8">
       <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-        <fluent:FluentIcon Icon="Info" IconSize="Size16" Foreground="#16A34A" VerticalAlignment="Center" />
-        <TextBlock x:Name="StatusText" FontSize="12" Foreground="#16A34A" TextWrapping="Wrap" VerticalAlignment="Center" />
+        <fluent:FluentIcon Icon="Info" IconSize="Size16" Foreground="{Binding #StatusText.Foreground}" VerticalAlignment="Center" />
+        <TextBlock x:Name="StatusText" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" />
       </StackPanel>
     </Border>
 
@@ -112,7 +81,7 @@
                     <TextBlock Text="{Binding SubText}" FontSize="11" FontWeight="SemiBold" Foreground="#C2964E" />
                   </Border>
                 </Grid>
-                <TextBlock Text="{Binding Quantity}" FontSize="22" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{Binding Quantity}" Classes="mono-kpi" FontSize="22" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
               </StackPanel>
             </Border>
           </DataTemplate>
@@ -241,7 +210,7 @@
                                            IsVisible="{Binding HasNoIcon}" />
                       </Grid>
                     </Border>
-                    <TextBlock Text="{Binding Quantity}" FontSize="17" FontWeight="SemiBold"
+                    <TextBlock Text="{Binding Quantity}" Classes="mono-kpi" FontSize="17" FontWeight="SemiBold"
                                TextWrapping="Wrap" TextAlignment="Center" ToolTip.Tip="{Binding Quantity}" />
                     <TextBlock Text="{Binding Name}" FontSize="12" Opacity="0.82" TextWrapping="Wrap" MaxLines="2"
                                TextTrimming="CharacterEllipsis" MinHeight="34" TextAlignment="Center" ToolTip.Tip="{Binding Name}" />

@@ -12,4 +12,24 @@
     <SolidColorBrush x:Key="TabBarHoverBackground" Color="#18000000" />
     <SolidColorBrush x:Key="ScenicCardBackground" Color="#F4F7FC" />
     <SolidColorBrush x:Key="ScenicChromeBackground" Color="#EFF3F8" />
+
+    <SolidColorBrush x:Key="PrecisionBackgroundBrush" Color="#ECECEF" />
+    <SolidColorBrush x:Key="PrecisionSurfaceBrush" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="PrecisionSurfaceLowBrush" Color="#F5F5F7" />
+    <SolidColorBrush x:Key="PrecisionSurfaceVariantBrush" Color="#E4E4E8" />
+    <SolidColorBrush x:Key="PrecisionTextPrimaryBrush" Color="#111113" />
+    <SolidColorBrush x:Key="PrecisionTextSecondaryBrush" Color="#63636B" />
+    <SolidColorBrush x:Key="PrecisionOutlineBrush" Color="#D8D8DF" />
+    <SolidColorBrush x:Key="PrecisionPrimaryBrush" Color="#18181B" />
+    <SolidColorBrush x:Key="PrecisionOnPrimaryBrush" Color="#FAFAFA" />
+    <SolidColorBrush x:Key="PrecisionInfoContentBrush" Color="#075985" />
+    <SolidColorBrush x:Key="PrecisionInfoBackgroundBrush" Color="#E0F2FE" />
+    <SolidColorBrush x:Key="PrecisionWarningContentBrush" Color="#854000" />
+    <SolidColorBrush x:Key="PrecisionWarningBackgroundBrush" Color="#FEF3C7" />
+    <SolidColorBrush x:Key="PrecisionErrorContentBrush" Color="#B91C1C" />
+    <SolidColorBrush x:Key="PrecisionErrorBackgroundBrush" Color="#FEE2E2" />
+    <SolidColorBrush x:Key="PrecisionSuccessContentBrush" Color="#047857" />
+    <SolidColorBrush x:Key="PrecisionSuccessBackgroundBrush" Color="#D1FAE5" />
+    <FontFamily x:Key="PrecisionMonoFontFamily">Cascadia Mono, Consolas</FontFamily>
+    <SolidColorBrush x:Key="PrecisionCardBorderBrush" Color="#BFD8D8DF" />
 </ResourceDictionary>

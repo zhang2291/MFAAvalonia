@@ -15,9 +15,14 @@
   <ItemGroup>
     <!-- Exercise the production control without initializing the automation host. -->
     <Compile Include="..\MFAAvalonia\Controls\ScenicBackground.cs" Link="ScenicBackground.cs" />
+    <Compile Include="..\MFAAvalonia\Views\Pages\GachaBatchDialog.axaml.cs" Link="GachaBatchDialog.axaml.cs" />
+    <AvaloniaXaml Include="..\MFAAvalonia\Views\Pages\GachaBatchDialog.axaml" Link="GachaBatchDialog.axaml" />
     <Compile Include="..\MFAAvalonia\Extensions\ScrollViewerExtensions.cs" Link="ScrollViewerExtensions.cs" />
     <AvaloniaResource Include="..\MFAAvalonia\Assets\Style\LogScrollStyles.axaml" Link="LogScrollStyles.axaml" />
     <AvaloniaResource Include="..\MFAAvalonia\Assets\Style\ScenicBackgroundStyles.axaml" Link="ScenicBackgroundStyles.axaml" />
+    <AvaloniaResource Include="..\MFAAvalonia\Assets\Style\PrecisionComponents.axaml" Link="PrecisionComponents.axaml" />
+    <AvaloniaResource Include="..\MFAAvalonia\Assets\Theme\LightTheme.axaml" Link="PrecisionLight.axaml" />
+    <AvaloniaResource Include="..\MFAAvalonia\Assets\Theme\DarkTheme.axaml" Link="PrecisionDark.axaml" />
     <ProjectReference Include="..\SukiUI\SukiUI.csproj" />
     <ProjectReference Include="..\Markdown.Avalonia\Markdown.Avalonia.csproj" />
   </ItemGroup>

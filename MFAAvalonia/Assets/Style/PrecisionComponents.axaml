@@ -1,0 +1,75 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Style Selector=":is(UserControl).precision-page">
+        <Setter Property="Foreground" Value="{DynamicResource PrecisionTextPrimaryBrush}" />
+    </Style>
+    <Style Selector=":is(UserControl).precision-page Border.card">
+        <Setter Property="Background" Value="{DynamicResource PrecisionSurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource PrecisionCardBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="14" />
+        <Setter Property="Padding" Value="14,12" />
+    </Style>
+    <Style Selector=":is(UserControl).precision-page Border.precision-subcard">
+        <Setter Property="Background" Value="{DynamicResource PrecisionSurfaceLowBrush}" />
+        <Setter Property="CornerRadius" Value="10" />
+    </Style>
+    <Style Selector=":is(UserControl).precision-page Border.precision-segmented">
+        <Setter Property="Background" Value="{DynamicResource PrecisionSurfaceVariantBrush}" />
+        <Setter Property="CornerRadius" Value="10" />
+        <Setter Property="Padding" Value="3" />
+    </Style>
+    <Style Selector=":is(UserControl).precision-page Button.tool">
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="MinHeight" Value="32" />
+        <Setter Property="Height" Value="32" />
+        <Setter Property="Padding" Value="12,4" />
+    </Style>
+    <Style Selector=":is(UserControl).precision-page Button.pill">
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="MinHeight" Value="28" />
+        <Setter Property="Padding" Value="10,2" />
+        <Setter Property="CornerRadius" Value="14" />
+        <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector=":is(UserControl).precision-page Button.pill:not(.active)">
+        <Setter Property="BorderBrush" Value="{DynamicResource PrecisionOutlineBrush}" />
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector=":is(UserControl).precision-page Button.pill.active">
+        <Setter Property="Background" Value="{DynamicResource PrecisionPrimaryBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource PrecisionPrimaryBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource PrecisionOnPrimaryBrush}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector=":is(UserControl).precision-page TextBlock.mono-kpi">
+        <Setter Property="FontFamily" Value="{DynamicResource PrecisionMonoFontFamily}" />
+    </Style>
+    <Style Selector="Border.precision-status">
+        <Setter Property="Background" Value="{DynamicResource PrecisionInfoBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource PrecisionInfoContentBrush}" />
+    </Style>
+    <Style Selector="Border.precision-status TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource PrecisionInfoContentBrush}" />
+    </Style>
+    <Style Selector="Border.precision-status.error">
+        <Setter Property="Background" Value="{DynamicResource PrecisionErrorBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource PrecisionErrorContentBrush}" />
+    </Style>
+    <Style Selector="Border.precision-status.error TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource PrecisionErrorContentBrush}" />
+    </Style>
+    <Style Selector="Border.precision-status.warning">
+        <Setter Property="Background" Value="{DynamicResource PrecisionWarningBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource PrecisionWarningContentBrush}" />
+    </Style>
+    <Style Selector="Border.precision-status.warning TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource PrecisionWarningContentBrush}" />
+    </Style>
+    <Style Selector="Border.precision-status.success">
+        <Setter Property="Background" Value="{DynamicResource PrecisionSuccessBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource PrecisionSuccessContentBrush}" />
+    </Style>
+    <Style Selector="Border.precision-status.success TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource PrecisionSuccessContentBrush}" />
+    </Style>
+</Styles>

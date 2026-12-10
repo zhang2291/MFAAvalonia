@@ -5,12 +5,14 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace MFAAvalonia.Helper;
 
 /// <summary>Read-only view of one warehouse scan. Missing/conflicting counts are never treated as zero.</summary>
 public sealed class InventorySnapshot
 {
+    public const long MaxFileBytes = 4L * 1024 * 1024;
     public sealed class Item
     {
         public string Id { get; init; } = "";
@@ -27,6 +29,7 @@ public sealed class InventorySnapshot
 
     public string Json { get; private init; } = "";
     public string CapturedAt { get; private init; } = "";
+    public string? RunId { get; private init; }
     public bool Complete { get; private init; }
     public List<Item> Items { get; } = new();
     public List<Item> Currencies { get; } = new();
@@ -42,6 +45,7 @@ public sealed class InventorySnapshot
             throw new InvalidDataException("仓库记录格式不支持，请重新采集。");
         var snapshot = new InventorySnapshot {
             Json = json, CapturedAt = data.Value<string>("captured_at") ?? "未知时间",
+            RunId = data["run_id"]?.Type == JTokenType.String ? data.Value<string>("run_id") : null,
             Complete = data.Value<string>("status") == "complete"
                 && categories["道具"] is JObject && categories["消耗品"] is JObject
         };
@@ -188,7 +192,16 @@ public static class InventoryHistory
     {
         public string FileName { get; init; } = "";
         public string Label { get; init; } = "";
-        public string DisplayText => string.IsNullOrWhiteSpace(Label) ? FileName : $"{Label} · {FileName}";
+        public string CapturedAtText { get; init; } = "";
+        public string StatusText { get; init; } = "";
+        public string DisplayText
+        {
+            get
+            {
+                var date = string.IsNullOrEmpty(CapturedAtText) ? FileName : CapturedAtText;
+                return string.Join(" · ", new[] { Label, date, StatusText }.Where(value => !string.IsNullOrEmpty(value)));
+            }
+        }
         public override string ToString() => DisplayText;
     }
 
@@ -203,18 +216,55 @@ public static class InventoryHistory
         EnsureRegular(root);
         return Directory.EnumerateFiles(root, "*.json", SearchOption.TopDirectoryOnly)
             .Where(path => (File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0)
-            .Select(Path.GetFileName).OfType<string>().OrderByDescending(name => name, StringComparer.Ordinal).ToList();
+            .Select(Path.GetFileName).OfType<string>().Where(IsSnapshotName)
+            .OrderByDescending(name => name, StringComparer.Ordinal).ToList();
     }
 
-    public static List<Entry> ListEntries(string dataRoot)
+    public static List<Entry> ListEntries(string dataRoot, string? excludeRunId = null)
     {
         var labels = LoadLabels(dataRoot);
-        return List(dataRoot).Select(fileName => new Entry
+        var entries = new List<Entry>();
+        foreach (var fileName in List(dataRoot))
         {
-            FileName = fileName,
-            Label = labels.GetValueOrDefault(fileName, ""),
-        }).ToList();
+            try
+            {
+                var path = Resolve(dataRoot, fileName);
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                if (stream.Length > InventorySnapshot.MaxFileBytes) continue;
+                using var text = new StreamReader(stream);
+                using var reader = new JsonTextReader(text) { DateParseHandling = DateParseHandling.None };
+                var snapshot = JObject.Load(reader);
+                if (snapshot["version"]?.Type != JTokenType.Integer || snapshot.Value<int>("version") != 1
+                    || snapshot["categories"] is not JObject || snapshot["currencies"] is not JObject) continue;
+                if (!string.IsNullOrWhiteSpace(excludeRunId) &&
+                    (string.Equals(snapshot.Value<string>("run_id"), excludeRunId, StringComparison.Ordinal) ||
+                     string.Equals(fileName, excludeRunId + ".json", StringComparison.OrdinalIgnoreCase))) continue;
+                var captured = snapshot.Value<string>("captured_at");
+                entries.Add(new Entry
+                {
+                    FileName = fileName,
+                    Label = labels.GetValueOrDefault(fileName, ""),
+                    CapturedAtText = DateTimeOffset.TryParse(captured, out var capturedAt)
+                        ? capturedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") : "",
+                    StatusText = snapshot.Value<string>("status") switch
+                    {
+                        "complete" => "完整",
+                        "partial" => "部分完成",
+                        _ => "状态未知",
+                    },
+                });
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException
+                or InvalidCastException or ArgumentException or OverflowException or FormatException)
+            {
+                // A file may have disappeared during enumeration or be an older, invalid snapshot.
+            }
+        }
+        return entries;
     }
+
+    private static bool IsSnapshotName(string name) =>
+        Regex.IsMatch(name, @"\A[A-Za-z0-9_-]+\.json\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     public static Dictionary<string, string> LoadLabels(string dataRoot)
     {
@@ -289,8 +339,7 @@ public static class InventoryHistory
 
     public static string Resolve(string dataRoot, string fileName)
     {
-        if (string.IsNullOrWhiteSpace(fileName) || fileName != Path.GetFileName(fileName)
-            || fileName.IndexOfAny(['/', '\\', ':']) >= 0 || !fileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+        if (string.IsNullOrWhiteSpace(fileName) || !IsSnapshotName(fileName))
             throw new InvalidDataException("历史快照文件名无效，请重新选择。");
         var root = HistoryRoot(dataRoot);
         EnsureRegular(root);

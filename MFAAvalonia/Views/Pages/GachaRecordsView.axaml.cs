@@ -13,6 +13,7 @@ using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -107,6 +108,7 @@ public partial class GachaRecordsView : UserControl
     private MaaProcessor? _captureProcessor;
     private long _captureGeneration;
     private DateTimeOffset _captureStartedAt;
+    private string? _captureCategoryId;
     private bool OwnsCapture => _captureProcessor?.IsTaskRunActive == true && _captureProcessor.TaskRunGeneration == _captureGeneration;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private string Pool => PoolBox.SelectedIndex > 0 ? PoolBox.SelectedItem?.ToString() ?? "" : "";
@@ -119,7 +121,8 @@ public partial class GachaRecordsView : UserControl
         Unloaded += (_, _) =>
         {
             _timer.Stop();
-            foreach (var h in _hitItems) h.AvatarBitmap?.Dispose();
+            foreach (var bitmap in _hitItems.Select(hit => hit.AvatarBitmap).OfType<Bitmap>().Distinct())
+                bitmap.Dispose();
             _hitItems.Clear();
         };
         _timer.Tick += async (_, _) =>
@@ -134,17 +137,20 @@ public partial class GachaRecordsView : UserControl
                 _captureProcessor = null;
                 var summary = ReadFinalProgressSummary();
                 await Refresh();
-                SetStatus(summary ?? "采集已结束，已采集的记录自动保留。", showStop: false);
+                SetStatus(summary?.Text ?? "采集已结束，已采集的记录自动保留。", tone: summary?.Tone ?? "info");
             }
         };
     }
 
     private static IBrush BrushForInterval(int interval) => interval <= 30 ? GreenBrush : interval <= 55 ? GoldBrush : RedBrush;
 
-    private void SetStatus(string? text, bool showStop = false)
+    private void SetStatus(string? text, bool showStop = false, string tone = "info")
     {
         var visible = !string.IsNullOrWhiteSpace(text) || showStop;
         StatusBanner.IsVisible = visible;
+        StatusBanner.Classes.Set("error", tone == "error");
+        StatusBanner.Classes.Set("warning", tone == "warning");
+        StatusBanner.Classes.Set("success", tone == "success");
         StatusText.Text = text ?? "";
         StopButton.IsVisible = showStop;
     }
@@ -163,7 +169,7 @@ public partial class GachaRecordsView : UserControl
         SetStatus($"采集中 · {pageText} · 新增 +{added} · 已知 {known}{speed}", showStop: true);
     }
 
-    private string? ReadFinalProgressSummary()
+    private (string Text, string Tone)? ReadFinalProgressSummary()
     {
         var prog = ReadProgressJson();
         if (prog == null) return null;
@@ -174,12 +180,12 @@ public partial class GachaRecordsView : UserControl
         var pages = prog.Value<int?>("pages") ?? 0;
         var reasonSuffix = string.IsNullOrWhiteSpace(reason) ? "" : $"（{reason}）";
         if (state == "done" && status == "completed")
-            return $"采集已完成：本次新增 +{added} 条（共扫描 {pages} 页）。";
+            return ($"采集已完成：本次新增 +{added} 条（共扫描 {pages} 页）。", "success");
         if (status == "partial")
-            return $"采集未完整结束{reasonSuffix}：已保留新增 +{added} 条（共扫描 {pages} 页）。";
+            return ($"采集未完整结束{reasonSuffix}：已保留新增 +{added} 条（共扫描 {pages} 页）。", "warning");
         if (state == "running" || state == "finishing")
-            return $"采集已提前停止：已保留新增 +{added} 条（共扫描 {pages} 页）。";
-        return $"采集已结束{reasonSuffix}：本次新增 +{added} 条（共扫描 {pages} 页）。";
+            return ($"采集已提前停止：已保留新增 +{added} 条（共扫描 {pages} 页）。", "warning");
+        return ($"采集已结束{reasonSuffix}：本次新增 +{added} 条（共扫描 {pages} 页）。", "info");
     }
 
     private JObject? ReadProgressJson()
@@ -189,6 +195,7 @@ public partial class GachaRecordsView : UserControl
             var path = Path.Combine(AppPaths.DataRoot, "data", "record", "gacha", ".progress.json");
             if (!File.Exists(path)) return null;
             var obj = JObject.Parse(File.ReadAllText(path, Encoding.UTF8));
+            if (!string.Equals(obj.Value<string>("category"), _captureCategoryId, StringComparison.Ordinal)) return null;
             var updated = obj.Value<double?>("updated") ?? 0;
             if (updated * 1000.0 < _captureStartedAt.ToUnixTimeMilliseconds()) return null;
             return obj;
@@ -204,7 +211,8 @@ public partial class GachaRecordsView : UserControl
         StopButton.IsEnabled = OwnsCapture;
         CategoryList.IsEnabled = !_busy;
         AddCategoryButton.IsEnabled = !_busy && !Running;
-        DeleteMenuItem.IsEnabled = !_busy && !Running && _selectedCategoryId != "all" && _selectedCategoryId != "legacy";
+        BatchButton.IsEnabled = BatchMenuItem.IsEnabled = !_busy && !Running && _selectedCategoryId != "all";
+        DeleteMenuItem.IsEnabled = !_busy && !Running && _selectedCategoryId != "all";
         ModeFastButton.IsEnabled = !_busy && !Running;
         ModeFullButton.IsEnabled = !_busy && !Running;
         PoolBox.IsEnabled = !_busy;
@@ -214,9 +222,12 @@ public partial class GachaRecordsView : UserControl
     private async Task<JObject> Command(string operation, params string[] args)
     {
         var root = AppPaths.DataRoot;
-        var python = Path.Combine(root, "agent", "python", "python.exe");
         var script = Path.Combine(root, "agent", "gacha_records.py");
-        if (!File.Exists(python) || !File.Exists(script)) throw new InvalidOperationException("缺少抽卡记录组件，请使用已更新的本地测试包。");
+        if (!File.Exists(script)) throw new FileNotFoundException("缺少抽卡记录组件，请检查资源目录。", script);
+        var python = OperatingSystem.IsWindows()
+            ? MbccDesktopRuntime.ResolvePython(root, Environment.GetEnvironmentVariable("MFA_PYTHON_EXECUTABLE"),
+                Environment.GetEnvironmentVariable("PATH"))
+            : "python3";
         var info = new ProcessStartInfo(python)
         {
             WorkingDirectory = root,
@@ -228,6 +239,7 @@ public partial class GachaRecordsView : UserControl
             StandardErrorEncoding = Encoding.UTF8,
         };
         info.Environment["PYTHONUTF8"] = "1";
+        info.Environment["MBCC_DATA_DIR"] = Path.Combine(root, "data");
         foreach (var arg in new[] { script, operation, "--root", root }.Concat(args)) info.ArgumentList.Add(arg);
         using var process = Process.Start(info) ?? throw new IOException("无法启动记录组件");
         var output = process.StandardOutput.ReadToEndAsync();
@@ -245,7 +257,7 @@ public partial class GachaRecordsView : UserControl
         if (_busy) return;
         _busy = true; UpdateButtons();
         try { await operation(); }
-        catch (Exception e) { SetStatus(e.Message); LoggerHelper.Error("抽卡记录页面：" + e.Message, e); }
+        catch (Exception e) { SetStatus(e.Message, tone: "error"); LoggerHelper.Error("抽卡记录页面：" + e.Message, e); }
         finally { _busy = false; UpdateButtons(); }
     }
 
@@ -357,10 +369,6 @@ public partial class GachaRecordsView : UserControl
                     avaBmp = LoadSinnerAvatar(name);
                     avatarCache[name] = avaBmp;
                 }
-                else if (avaBmp != null)
-                {
-                    avaBmp = LoadSinnerAvatar(name);
-                }
                 hitItems.Add(new HitItem
                 {
                     Avatar = string.IsNullOrEmpty(name) ? "?" : name[..1],
@@ -378,7 +386,8 @@ public partial class GachaRecordsView : UserControl
             HitsList.ItemsSource = hitItems;
             HitsCountText.Text = $"共 {hitItems.Count}";
             NoHitsText.IsVisible = hitItems.Count == 0;
-            foreach (var old in oldHits) old.AvatarBitmap?.Dispose();
+            foreach (var bitmap in oldHits.Select(hit => hit.AvatarBitmap).OfType<Bitmap>().Distinct())
+                bitmap.Dispose();
 
             // 5. 各卡池小计
             var poolSums = data["pool_summaries"]?.ToObject<List<PoolSummaryItem>>() ?? new();
@@ -566,9 +575,57 @@ public partial class GachaRecordsView : UserControl
         if (added != null) await Refresh();
     }
 
+    private async void OnOpenBatches(object? sender, RoutedEventArgs e)
+    {
+        ArchiveToolsButton.Flyout?.Hide();
+        if (_busy || Running || _selectedCategoryId == "all" || TopLevel.GetTopLevel(this) is not Window owner) return;
+        var category = _selectedCategoryId;
+        var categoryName = (CategoryList.SelectedItem as NavItem)?.Name ?? category;
+        List<GachaBatchSummary>? batches = null;
+        await Guard(async () =>
+        {
+            var response = await Command("batches", "--category", category);
+            batches = (response["batches"] as JArray ?? new JArray()).OfType<JObject>()
+                .Select(row => new GachaBatchSummary(
+                    row.Value<string>("id") ?? "", row.Value<long>("started_at_ms"), row.Value<int>("count")))
+                .ToList();
+        });
+        if (batches == null || !IsLoaded || Running) return;
+
+        string[] Arguments(GachaBatchSummary batch) =>
+            ["--category", category, "--batch", batch.Id, "--started-at-ms", batch.StartedAtMs.ToString(CultureInfo.InvariantCulture)];
+
+        var dialog = new GachaBatchDialog(categoryName, batches, async batch =>
+        {
+            var response = await Command("batch-details", Arguments(batch));
+            var rows = (response["records"] as JArray ?? new JArray()).OfType<JObject>()
+                .Select(row => new GachaBatchRecord(
+                    row.Value<string>("name") ?? "",
+                    row.Value<string>("pool") ?? "",
+                    row.Value<string>("time") ?? "",
+                    row.Value<string>("rarity") is { Length: > 0 } rarity ? rarity : "未知",
+                    row.Value<string>("tracking_type") ?? "未判"))
+                .ToArray();
+            return new GachaBatchDetails(rows, response.Value<string>("revision") ?? "");
+        }, async (batch, revision, permanent) =>
+        {
+            if (Running) throw new InvalidOperationException("请先停止任务再删除采集批次。");
+            var args = new List<string>(Arguments(batch)) { "--revision", revision };
+            if (permanent) args.Add("--permanent");
+            var response = await Command("delete-batch", args.ToArray());
+            return new GachaBatchRemoval(response.Value<int>("count"), response.Value<string>("backup"));
+        });
+        var result = await dialog.ShowDialog<GachaBatchRemoval?>(owner);
+        if (result == null) return;
+        await Refresh();
+        SetStatus(result.BackupPath == null
+            ? $"已永久删除本批新增的 {result.Count} 条记录。"
+            : $"已删除 {result.Count} 条记录并备份至 {result.BackupPath}", tone: "success");
+    }
+
     private async void OnDeleteCategory(object? sender, RoutedEventArgs e)
     {
-        if (Running || _busy || _selectedCategoryId is "all" or "legacy") return;
+        if (Running || _busy || _selectedCategoryId == "all") return;
         var category = _selectedCategoryId;
         var name = (CategoryList.SelectedItem as NavItem)?.Name ?? category;
         if (TopLevel.GetTopLevel(this) is not Window owner) return;
@@ -600,7 +657,8 @@ public partial class GachaRecordsView : UserControl
             var archive = "record/gacha/" + _selectedCategoryId;
             var pipeline = new JObject();
             var source = JObject.Parse(await File.ReadAllTextAsync(Path.Combine(AppPaths.DataRoot, "resource", "base", "pipeline", "抽卡记录.json")));
-            foreach (var node in new[] { "抽卡记录_开始采集", "抽卡记录汇总" })
+            var actionNodes = new[] { "抽卡记录_开始采集", "抽卡记录_核对档案", "抽卡记录汇总" };
+            foreach (var node in actionNodes.Where(node => source[node] != null))
                 pipeline[node] = new JObject { ["action"] = new JObject { ["param"] = new JObject { ["custom_action_param"] = new JObject { ["archive"] = archive, ["report"] = archive + ".md" } } } };
             foreach (var node in new[] { "抽卡记录_识别追踪类型", "抽卡记录_回首页", "抽卡记录_单页识别" })
             {
@@ -619,11 +677,13 @@ public partial class GachaRecordsView : UserControl
             };
             var processor = MaaProcessorManager.Instance.Current;
             if (processor.ViewModel?.CurrentResource != "官服") throw new InvalidOperationException("当前采集仅支持官服中文界面，请先在首页选择资源和设备。");
+            var startedAt = DateTimeOffset.UtcNow;
             if (Running || !processor.TryStartTasks(new List<DragItemViewModel> { new(task) }, ignoreCheckedState: true))
                 throw new InvalidOperationException("已有任务开始运行，请等待结束后再采集。");
             _captureProcessor = processor;
             _captureGeneration = processor.TaskRunGeneration;
-            _captureStartedAt = DateTimeOffset.UtcNow;
+            _captureStartedAt = startedAt;
+            _captureCategoryId = _selectedCategoryId;
             SetStatus($"正在采集到「{(CategoryList.SelectedItem as NavItem)?.Name}」…", showStop: true);
         });
     }

@@ -256,6 +256,14 @@ public static class AgentHelper
         var replacedArgs = platformArgs.Select(ConvertPath).ToList();
 
         var executablePath = program;
+        if (OperatingSystem.IsWindows() && AppModeHelper.IsMbccTools &&
+            (string.Equals(program, "python", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(program, "python.exe", StringComparison.OrdinalIgnoreCase)))
+        {
+            executablePath = MbccDesktopRuntime.ResolvePython(AppPaths.DataRoot,
+                Environment.GetEnvironmentVariable("MFA_PYTHON_EXECUTABLE"),
+                Environment.GetEnvironmentVariable("PATH"));
+        }
 
         // Bare executable names (for example, "python") are resolved through PATH
         // by Process.Start. Validate only explicit filesystem paths here.
@@ -602,6 +610,8 @@ public static class AgentHelper
         SetEnvironmentVariable(startInfo, "PI_CLIENT_LANGUAGE", NormalizePiLanguageCode(LanguageHelper.CurrentLanguage));
         SetEnvironmentVariable(startInfo, "PI_CLIENT_MAAFW_VERSION", GetPiClientMaaFwVersion());
         SetEnvironmentVariable(startInfo, "PI_VERSION", MaaProcessor.Interface?.Version);
+        if (AppModeHelper.IsMbccTools && !OperatingSystem.IsAndroid())
+            SetEnvironmentVariable(startInfo, "MBCC_DATA_DIR", Path.Combine(AppPaths.DataRoot, "data"));
 
         var viewModel = processor.ViewModel;
         SetEnvironmentVariable(startInfo, "PI_CONTROLLER", BuildControllerSnapshotJson(viewModel));

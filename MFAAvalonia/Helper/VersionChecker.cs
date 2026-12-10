@@ -1,8 +1,9 @@
-﻿using Avalonia;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using MaaFramework.Binding.Interop.Native;
 using MFAAvalonia.Configuration;
 using MFAAvalonia.Extensions;
@@ -157,6 +158,26 @@ public static class VersionChecker
             var packageName = packageInterface["name"]?.ToString().Trim() ?? string.Empty;
             var packageRid = packageInterface["mirrorchyan_rid"]?.ToString().Trim() ?? string.Empty;
             var packageVersion = packageInterface["version"]?.ToString().Trim() ?? string.Empty;
+            string? packageMarker = null;
+            string? currentMarker = null;
+            if (AppModeHelper.IsMbccTools && !OperatingSystem.IsAndroid())
+            {
+                currentMarker = MbccResourceManifest.ReadInstalledVersion(AppPaths.DataRoot);
+                var versionEntry = entries.FirstOrDefault(item =>
+                    item.Path.Equals(packageRoot + MbccResourceManifest.MarkerFile, StringComparison.OrdinalIgnoreCase));
+                if (versionEntry != null)
+                {
+                    if (versionEntry.Entry.Size > 64)
+                        return new(true, false, packageName, currentVersion, packageVersion, "本地包资源版本标记无效。");
+                    using var markerStream = versionEntry.Entry.OpenEntryStream();
+                    using var markerReader = new StreamReader(markerStream, Encoding.UTF8, true);
+                    packageMarker = markerReader.ReadToEnd().Trim();
+                    if (!MbccResourceManifest.IsTimestamp(packageMarker))
+                        return new(true, false, packageName, currentVersion, packageVersion, "本地包资源版本标记无效。");
+                }
+                currentVersion = currentMarker ?? currentVersion;
+                packageVersion = packageMarker ?? packageVersion;
+            }
             var displayName = !string.IsNullOrWhiteSpace(packageName)
                 ? packageName
                 : !string.IsNullOrWhiteSpace(currentName)
@@ -179,7 +200,11 @@ public static class VersionChecker
                     LangKeys.DroppedResourceNameMismatch.ToLocalizationFormatted(false, packageName, currentName));
             }
 
-            if (!TryCompareVersions(packageVersion, currentVersion, out var versionComparison))
+            var versionComparison = 0;
+            if (currentMarker != null && packageMarker == null)
+                return new(true, false, displayName, currentVersion, packageVersion, "本地包缺少资源版本标记，无法核对版本。");
+            if (!(packageMarker != null && currentMarker == null) &&
+                !TryCompareVersions(packageVersion, currentVersion, out versionComparison))
             {
                 return new(true, false, displayName, currentVersion, packageVersion,
                     LangKeys.DroppedResourcePackageInvalid.ToLocalization());
@@ -526,6 +551,8 @@ public static class VersionChecker
         bool notifyOnError = true)
     {
         Instances.RootViewModel.SetUpdating(true);
+        var useMbccManifest = AppModeHelper.IsMbccTools && !OperatingSystem.IsAndroid();
+        isGithub |= useMbccManifest;
         var url = MaaProcessor.Interface?.Github ?? MaaProcessor.Interface?.Url ?? string.Empty;
 
         string[] strings = [];
@@ -550,7 +577,16 @@ public static class VersionChecker
 
             string latestVersion = string.Empty;
             string sha256 = string.Empty;
-            if (isGithub)
+            var isNewVersion = false;
+            if (useMbccManifest)
+            {
+                var manifest = await FetchMbccResourceManifestAsync(strings).ConfigureAwait(false);
+                latestVersion = manifest.Version;
+                var installed = MbccResourceManifest.ReadInstalledVersion(AppPaths.DataRoot);
+                MbccResourceManifest.RequireNotOlder(latestVersion, installed);
+                isNewVersion = MbccResourceManifest.IsNewer(latestVersion, installed);
+            }
+            else if (isGithub)
             {
                 var result = await GetLatestVersionAndDownloadUrlFromGithubAsync(strings[0], strings[1], true, currentVersion: resourceVersion).ConfigureAwait(false);
                 latestVersion = result.latestVersion;
@@ -565,7 +601,7 @@ public static class VersionChecker
                 return;
             }
 
-            if (IsNewVersionAvailable(latestVersion, resourceVersion))
+            if (useMbccManifest ? isNewVersion : IsNewVersionAvailable(latestVersion, resourceVersion))
             {
                 DispatcherHelper.PostOnMainThread(() =>
                 {
@@ -711,6 +747,11 @@ public static class VersionChecker
         var dryRun = debugEnabled && IsEnvEnabled(ResourceUpdateDryRunEnv);
         var keepArtifacts = debugEnabled || IsEnvEnabled(ResourceUpdateKeepArtifactsEnv);
         var isLocalPackage = !string.IsNullOrWhiteSpace(localPackagePath);
+        var isMbccDesktop = AppModeHelper.IsMbccTools && !OperatingSystem.IsAndroid();
+        var useMbccManifest = isMbccDesktop && !isLocalPackage;
+        isGithub |= useMbccManifest;
+        if (useMbccManifest && Path.Exists(Path.Combine(AppPaths.DataRoot, ".git")))
+            throw new InvalidOperationException("当前资源目录是 Git 工作区，请通过 Git 更新源码。");
         ProgressBar? progress = null;
         TextBlock? textBlock = null;
         TextBlock? downloadSpeedTextBlock = null;
@@ -765,7 +806,7 @@ public static class VersionChecker
 
         SetProgress(progress, 10);
         string[] strings = [];
-        if (isGithub)
+        if (isGithub && !isLocalPackage)
         {
             var url = MaaProcessor.Interface?.Github ?? MaaProcessor.Interface?.Url ?? string.Empty;
             if (string.IsNullOrWhiteSpace(url))
@@ -780,6 +821,7 @@ public static class VersionChecker
         string latestVersion = string.Empty;
         string downloadUrl = string.Empty;
         string sha256 = string.Empty;
+        MbccResourceManifest? mbccManifest = null;
         var isFull = true;
         if (isLocalPackage)
         {
@@ -799,7 +841,16 @@ public static class VersionChecker
         {
             try
             {
-                if (isGithub)
+                if (useMbccManifest)
+                {
+                    mbccManifest = await FetchMbccResourceManifestAsync(strings).ConfigureAwait(false);
+                    downloadUrl = mbccManifest.DownloadUrl;
+                    latestVersion = mbccManifest.Version;
+                    sha256 = mbccManifest.Sha256;
+                    MbccResourceManifest.RequireNotOlder(latestVersion,
+                        MbccResourceManifest.ReadInstalledVersion(AppPaths.DataRoot));
+                }
+                else if (isGithub)
                 {
                     var result = await GetLatestVersionAndDownloadUrlFromGithubAsync(strings[0], strings[1], false, "", localVersion).ConfigureAwait(false);
                     downloadUrl = result.url;
@@ -830,7 +881,9 @@ public static class VersionChecker
             return;
         }
 
-        if (!isLocalPackage && !IsNewVersionAvailable(latestVersion, localVersion))
+        if (!isLocalPackage && !(useMbccManifest
+                ? MbccResourceManifest.IsNewer(latestVersion, MbccResourceManifest.ReadInstalledVersion(AppPaths.DataRoot))
+                : IsNewVersionAvailable(latestVersion, localVersion)))
         {
             Dismiss(sukiToast);
             ToastHelper.Info(LangKeys.ResourcesAreLatestVersion.ToLocalization());
@@ -857,19 +910,18 @@ public static class VersionChecker
             Instances.RootViewModel.SetUpdating(false);
             return;
         }
-        MaaProcessorManager.Instance.Current.SetTasker();
-        // 仅停止正在运行的任务，不 Dispose 处理器（避免界面变白/配置列表清空）
-        // BeforeClosed 将在重启前调用
-        DispatcherHelper.PostOnMainThread(() =>
+        if (!useMbccManifest)
         {
-            if (Instances.RootViewModel.IsRunning)
+            MaaProcessorManager.Instance.Current.SetTasker();
+            DispatcherHelper.PostOnMainThread(() =>
             {
-                foreach (var processor in MaaProcessor.Processors)
+                if (Instances.RootViewModel.IsRunning)
                 {
-                    processor.Stop(MFATask.MFATaskStatus.STOPPED);
+                    foreach (var processor in MaaProcessor.Processors)
+                        processor.Stop(MFATask.MFATaskStatus.STOPPED);
                 }
-            }
-        });
+            });
+        }
         var tempPath = AppPaths.TempResourceUpdateDirectory;
         Directory.CreateDirectory(tempPath);
         var debugSessionId = DateTime.Now.ToString("yyyyMMddHHmmss");
@@ -992,12 +1044,30 @@ public static class VersionChecker
         }
 
         var containsCoreApplicationFiles = ContainsCoreApplicationFiles(originPath);
+        string? installedMbccVersion = null;
+        string? packageMbccVersion = null;
+        if (isMbccDesktop)
+        {
+            installedMbccVersion = MbccResourceManifest.ReadInstalledVersion(AppPaths.DataRoot);
+            packageMbccVersion = MbccResourceManifest.ReadInstalledVersion(originPath);
+            if (mbccManifest != null)
+            {
+                if (containsCoreApplicationFiles ||
+                    Directory.EnumerateFiles(originPath, "*", SearchOption.AllDirectories)
+                        .Any(path => !MbccResourceManifest.IsResourcePayloadPath(Path.GetRelativePath(originPath, path))))
+                    throw new InvalidDataException("MBCCtools 资源包包含清单范围之外的文件。");
+                if (packageMbccVersion != null && packageMbccVersion != mbccManifest.Version)
+                    throw new InvalidDataException("资源包内部版本与发布清单不一致。");
+                packageMbccVersion = mbccManifest.Version;
+            }
+            MbccResourceManifest.RequireNotOlder(packageMbccVersion, installedMbccVersion);
+        }
         if (containsCoreApplicationFiles)
         {
             LoggerHelper.Warning($"更新包包含核心程序文件，将按二合一路径处理安装目录与数据目录：目录={originPath}");
         }
 
-        if (File.Exists(interfacePath))
+        if (File.Exists(interfacePath) && mbccManifest == null)
         {
             try
             {
@@ -1077,8 +1147,11 @@ public static class VersionChecker
             return;
         }
 
+        if (useMbccManifest && MaaProcessor.Processors.Any(processor => processor.IsTaskRunActive || processor.TaskQueue.Count > 0))
+            throw new InvalidOperationException("资源包已校验，当前还有任务正在运行。请等任务结束后再应用更新。");
         await StopTaskersAndAgentsForUpdateAsync();
         using var updateTransaction = new UpdateFileTransaction(tempPath);
+        var protectBundledPython = AppModeHelper.IsMbccTools && !containsCoreApplicationFiles;
         LoggerHelper.Info((isGithub || isFull || currentVersion.Equals("v0.0.0", StringComparison.OrdinalIgnoreCase)) ? "全量更新" : "增量更新");
         if (isGithub || isFull || currentVersion.Equals("v0.0.0", StringComparison.OrdinalIgnoreCase))
         {
@@ -1107,6 +1180,8 @@ public static class VersionChecker
             {
                 foreach (var rfile in Directory.EnumerateFiles(agentPath, "*", SearchOption.AllDirectories))
                 {
+                    if (protectBundledPython && MbccDesktopRuntime.IsBundledPythonPath(Path.GetRelativePath(wpfDir, rfile)))
+                        continue;
                     var fileName = Path.GetFileName(rfile);
                     if (fileName.Equals(ChangelogViewModel.ChangelogFileName, StringComparison.OrdinalIgnoreCase) || fileName.Contains("interface.json", StringComparison.OrdinalIgnoreCase))
                         continue;
@@ -1143,7 +1218,7 @@ public static class VersionChecker
                 try
                 {
                     var changesJson = JsonConvert.DeserializeObject<MirrorChangesJson>(changes);
-                    ApplyIncrementalDeletions(changesJson, updateTransaction);
+                    ApplyIncrementalDeletions(changesJson, updateTransaction, protectBundledPython);
                 }
                 catch (Exception e)
                 {
@@ -1159,7 +1234,9 @@ public static class VersionChecker
         var di = new DirectoryInfo(originPath);
         if (di.Exists)
         {
-            await CopyUpdatePayload(originPath, progress, true, default, copyDataFiles: true, copyInstallFiles: !containsCoreApplicationFiles, updateTransaction: updateTransaction);
+            await CopyUpdatePayload(originPath, progress, true, default, copyDataFiles: true,
+                copyInstallFiles: !containsCoreApplicationFiles, updateTransaction: updateTransaction,
+                protectBundledPython: protectBundledPython);
         }
 
         var restartExecutablePath = exeName;
@@ -1201,18 +1278,29 @@ public static class VersionChecker
             if (@interface != null)
             {
                 @interface["github"] = MaaProcessor.Interface?.Github ?? MaaProcessor.Interface?.Url;
-                @interface["version"] = latestVersion;
+                if (packageMbccVersion == null)
+                    @interface["version"] = latestVersion;
             }
             updateTransaction.WriteAllText(newInterfacePath, @interface.ToString(Formatting.Indented));
         }
 
+        if (packageMbccVersion != null)
+            updateTransaction.WriteAllText(Path.Combine(wpfDir, MbccResourceManifest.MarkerFile), packageMbccVersion + "\n");
         updateTransaction.Commit();
 
         if (containsCoreApplicationFiles && HasExecutableFileNameChanged(exeName, restartExecutablePath))
             TryRenameExecutableToBackup(exeName, allowCurrentProcessExecutable: true);
 
+        var reloadInPlace = AppModeHelper.IsMbccTools && !containsCoreApplicationFiles;
+        string? reloadWarning = null;
+        if (reloadInPlace)
+        {
+            reloadWarning = await Dispatcher.UIThread.InvokeAsync(() =>
+                MaaProcessor.ReloadInterfaceAndTasks(out var message) ? null : message);
+        }
         SetProgress(progress, 100);
-        SetStatusText(textBlock, downloadSpeedTextBlock, LangKeys.UpdateCompleted.ToLocalization());
+        SetStatusText(textBlock, downloadSpeedTextBlock,
+            reloadWarning ?? LangKeys.UpdateCompleted.ToLocalization());
         Instances.RootViewModel.SetUpdating(false);
 
         if (closeDialog)
@@ -1235,6 +1323,13 @@ public static class VersionChecker
             {
                 LoggerHelper.Warning($"清理资源更新暂存文件失败：{ex.Message}");
             }
+        }
+
+        if (reloadInPlace)
+        {
+            if (reloadWarning != null)
+                ToastHelper.Warn("资源已写入", $"{reloadWarning}。重新打开客户端后可加载新资源。");
+            return;
         }
 
         // 重启前执行清理（保存配置、释放资源等）
@@ -1264,10 +1359,11 @@ public static class VersionChecker
         LoggerHelper.Info("程序更新前所有 MaaTasker 和 Agent 进程已停止。");
     }
 
-    private static void ApplyIncrementalDeletions(MirrorChangesJson? changes, UpdateFileTransaction updateTransaction)
+    private static void ApplyIncrementalDeletions(
+        MirrorChangesJson? changes, UpdateFileTransaction updateTransaction, bool protectBundledPython)
     {
-        DeleteIncrementalFiles(changes?.Deleted, "Deleted", updateTransaction);
-        DeleteIncrementalFiles(changes?.Modified, "Modified", updateTransaction);
+        DeleteIncrementalFiles(changes?.Deleted, "Deleted", updateTransaction, protectBundledPython);
+        DeleteIncrementalFiles(changes?.Modified, "Modified", updateTransaction, protectBundledPython);
 
         var directories = (changes?.DeletedDirectories ?? [])
             .Select(relativePath =>
@@ -1281,6 +1377,10 @@ public static class VersionChecker
 
         foreach (var (relativePath, fullPath) in directories)
         {
+            var dataPath = Path.GetRelativePath(AppPaths.DataRoot, fullPath);
+            if (protectBundledPython && (MbccDesktopRuntime.IsBundledPythonPath(dataPath)
+                    || string.Equals(dataPath, "agent", StringComparison.OrdinalIgnoreCase)))
+                continue;
             LoggerHelper.Info($"准备删除增量更新中标记为 deleted_dir 的目录：相对路径={relativePath}，目录={fullPath}");
             DeleteDirectoryForUpdate(relativePath, fullPath);
         }
@@ -1295,12 +1395,15 @@ public static class VersionChecker
         }
     }
 
-    private static void DeleteIncrementalFiles(IEnumerable<string>? relativePaths, string changeType, UpdateFileTransaction updateTransaction)
+    private static void DeleteIncrementalFiles(
+        IEnumerable<string>? relativePaths, string changeType, UpdateFileTransaction updateTransaction, bool protectBundledPython)
     {
         foreach (var relativePath in relativePaths ?? [])
         {
             if (!TryGetSafeUpdateTargetPath(relativePath, out var fullPath))
                 throw new InvalidDataException($"增量更新包含越界{changeType}路径：{relativePath}");
+            if (protectBundledPython && MbccDesktopRuntime.IsBundledPythonPath(Path.GetRelativePath(AppPaths.DataRoot, fullPath)))
+                continue;
             if (!File.Exists(fullPath))
                 continue;
 
@@ -1557,11 +1660,13 @@ public static class VersionChecker
         string? installTargetRootOverride = null,
         bool continueOnCopyFailure = false,
         bool skipRunningExecutable = false,
-        UpdateFileTransaction? updateTransaction = null)
+        UpdateFileTransaction? updateTransaction = null,
+        bool protectBundledPython = false)
     {
         if (string.IsNullOrWhiteSpace(sourceRoot) || !Directory.Exists(sourceRoot))
             return;
 
+        var writeMarkerThroughTransaction = AppModeHelper.IsMbccTools && !OperatingSystem.IsAndroid();
         var files = Directory.EnumerateFiles(sourceRoot, "*", SearchOption.AllDirectories)
             .Select(file => new
             {
@@ -1570,6 +1675,11 @@ public static class VersionChecker
             })
             .Where(item =>
             {
+                if (writeMarkerThroughTransaction &&
+                    string.Equals(item.RelativePath, MbccResourceManifest.MarkerFile, StringComparison.OrdinalIgnoreCase))
+                    return false;
+                if (protectBundledPython && MbccDesktopRuntime.IsBundledPythonPath(item.RelativePath))
+                    return false;
                 var isDataFile = IsDataRootRelativePath(item.RelativePath);
                 return (copyDataFiles && isDataFile) || (copyInstallFiles && !isDataFile);
             })
@@ -3262,6 +3372,21 @@ public static class VersionChecker
         return Instances.VersionUpdateSettingsUserControlModel.ResourceVersion;
     }
 
+    private static async Task<MbccResourceManifest> FetchMbccResourceManifestAsync(string[] repository)
+    {
+        var uri = MbccResourceManifest.BuildUri(repository[0], repository[1]);
+        using var client = CreateHttpClientWithProxy(TimeSpan.FromSeconds(20), requireValidCertificate: true);
+        client.MaxResponseContentBufferSize = 64 * 1024;
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("MBCCtools-Desktop/1.0");
+        client.DefaultRequestHeaders.CacheControl = new CacheControlHeaderValue { NoCache = true };
+        using var response = await client.GetAsync(uri).ConfigureAwait(false);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+            throw new InvalidDataException("该仓库尚未发布 MBCCtools 资源清单。");
+        response.EnsureSuccessStatusCode();
+        var json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        return MbccResourceManifest.Parse(json, repository[0], repository[1]);
+    }
+
 
     private static string GetResourceID()
     {
@@ -3589,6 +3714,13 @@ public static class VersionChecker
         comparison = 0;
         if (string.IsNullOrWhiteSpace(leftVersion) || string.IsNullOrWhiteSpace(rightVersion))
             return false;
+        if (MbccResourceManifest.IsTimestamp(leftVersion) || MbccResourceManifest.IsTimestamp(rightVersion))
+        {
+            if (!MbccResourceManifest.IsTimestamp(leftVersion) || !MbccResourceManifest.IsTimestamp(rightVersion))
+                return false;
+            comparison = StringComparer.Ordinal.Compare(leftVersion, rightVersion);
+            return true;
+        }
 
         const string versionPattern = @"^[vV]?\d+(?:\.\d+)?(?:\.\d+)?(?:-[0-9a-zA-Z\-\.]+)?(?:\+[0-9a-zA-Z\-\.]+)?$";
         if (!Regex.IsMatch(leftVersion.Trim(), versionPattern)
@@ -3693,7 +3825,8 @@ public static class VersionChecker
 
         return fileName.Equals("interface.json", StringComparison.OrdinalIgnoreCase)
                || fileName.Equals("interface.jsonc", StringComparison.OrdinalIgnoreCase)
-               || fileName.Equals("changes.json", StringComparison.OrdinalIgnoreCase);
+               || fileName.Equals("changes.json", StringComparison.OrdinalIgnoreCase)
+               || normalized.Equals(MbccResourceManifest.MarkerFile, StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsCoreApplicationFile(string relativePath)
@@ -4177,7 +4310,7 @@ public static class VersionChecker
     }
 
 
-    public static HttpClient CreateHttpClientWithProxy(TimeSpan? timeout = null)
+    public static HttpClient CreateHttpClientWithProxy(TimeSpan? timeout = null, bool requireValidCertificate = false)
     {
         bool disableSSL = File.Exists(Path.Combine(AppContext.BaseDirectory, "NO_SSL"));
 
@@ -4189,6 +4322,8 @@ public static class VersionChecker
         {
             ServerCertificateCustomValidationCallback = (sender, cert, chain, errors) =>
             {
+                if (requireValidCertificate)
+                    return errors == SslPolicyErrors.None;
                 // 如果禁用 SSL 验证，直接放行
                 if (disableSSL)
                 {

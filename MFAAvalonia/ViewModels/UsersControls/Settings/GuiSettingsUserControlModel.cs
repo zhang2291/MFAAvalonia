@@ -1,4 +1,5 @@
-﻿using Avalonia.Collections;
+using Avalonia.Collections;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
@@ -41,7 +42,7 @@ public partial class GuiSettingsUserControlModel : ViewModelBase
         ConfigurationManager.Current.GetValue(ConfigurationKeys.BackgroundStyle, SukiBackgroundStyle.GradientSoft, SukiBackgroundStyle.GradientSoft, new UniversalEnumConverter<SukiBackgroundStyle>());
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsLightBackground), nameof(BackgroundImageStrength), nameof(BackgroundImageMode),
+    [NotifyPropertyChangedFor(nameof(EffectiveBaseTheme), nameof(IsLightBackground), nameof(BackgroundImageStrength), nameof(BackgroundImageMode),
         nameof(IsBackgroundPlacementEnabled), nameof(BackgroundImagePlacementHint),
         nameof(BackgroundImageStrengthTitle), nameof(BackgroundImageStrengthDescription))]
     private ThemeVariant _baseTheme;
@@ -88,7 +89,10 @@ public partial class GuiSettingsUserControlModel : ViewModelBase
     private ScenicImageMode _lightImageMode;
     private ScenicImageMode _darkImageMode;
 
-    public bool IsLightBackground => BaseTheme == ThemeVariant.Light;
+    public bool UsePrecisionAppearance => AppModeHelper.IsMbccTools && !OperatingSystem.IsAndroid() && !OperatingSystem.IsIOS();
+    public ThemeVariant EffectiveBaseTheme => BaseTheme == ThemeVariant.Default
+        ? Application.Current?.ActualThemeVariant ?? ThemeVariant.Light : BaseTheme;
+    public bool IsLightBackground => EffectiveBaseTheme == ThemeVariant.Light;
     public bool IsBackgroundPlacementEnabled => BackgroundImageMode == ScenicImageMode.SideBlend;
     public string BackgroundImagePlacementHint => (IsBackgroundPlacementEnabled
         ? LangKeys.BackgroundImagePlacementDescription : LangKeys.BackgroundImagePlacementDisabledDescription).ToLocalization();
@@ -216,7 +220,21 @@ public partial class GuiSettingsUserControlModel : ViewModelBase
             {
                 ["Dark"] = ThemeVariant.Dark,
                 ["Light"] = ThemeVariant.Light,
+                ["Default"] = ThemeVariant.Default,
             });
+        if (Application.Current is { } app)
+            app.ActualThemeVariantChanged += (_, _) =>
+            {
+                if (BaseTheme != ThemeVariant.Default) return;
+                OnPropertyChanged(nameof(EffectiveBaseTheme));
+                OnPropertyChanged(nameof(IsLightBackground));
+                OnPropertyChanged(nameof(BackgroundImageStrength));
+                OnPropertyChanged(nameof(BackgroundImageMode));
+                OnPropertyChanged(nameof(IsBackgroundPlacementEnabled));
+                OnPropertyChanged(nameof(BackgroundImagePlacementHint));
+                OnPropertyChanged(nameof(BackgroundImageStrengthTitle));
+                OnPropertyChanged(nameof(BackgroundImageStrengthDescription));
+            };
 
         CurrentLanguage = LanguageHelper.CurrentLanguage;
         ThemeItems = new AvaloniaList<ThemeItemViewModel>(
@@ -351,7 +369,17 @@ public partial class GuiSettingsUserControlModel : ViewModelBase
         return defaultTheme;
     }
 
-    partial void OnBaseThemeChanged(ThemeVariant value) => HandlePropertyChanged(ConfigurationKeys.BaseTheme, value, t => _theme.ChangeBaseTheme(t));
+    partial void OnBaseThemeChanged(ThemeVariant value) =>
+        HandlePropertyChanged(ConfigurationKeys.BaseTheme, value, _ => ApplyBaseTheme());
+
+    internal void ApplyBaseTheme()
+    {
+        // Switching from “system” to today's system color must still make the choice fixed.
+        if (Application.Current is { } app && app.ActualThemeVariant == BaseTheme)
+            app.RequestedThemeVariant = BaseTheme;
+        else
+            _theme.ChangeBaseTheme(BaseTheme);
+    }
 
     partial void OnBackgroundAnimationsChanged(bool value) => HandlePropertyChanged(ConfigurationKeys.BackgroundAnimations, value);
 

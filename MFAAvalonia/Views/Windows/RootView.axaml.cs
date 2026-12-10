@@ -37,6 +37,7 @@ public partial class RootView : SukiWindow
 
         // 初始化组件
         InitializeComponent();
+        Classes.Set("precision-desktop", AppModeHelper.IsMbccTools);
         DragDrop.SetAllowDrop(this, true);
         AddHandler(DragDrop.DragOverEvent, OnResourcePackageDragOver);
         AddHandler(DragDrop.DropEvent, OnResourcePackageDrop);
@@ -76,6 +77,7 @@ public partial class RootView : SukiWindow
         // 修改Loaded事件处理
         Loaded += (_, _) =>
         {
+            Classes.Set("precision-desktop", AppModeHelper.IsMbccTools);
             LoggerHelper.Info("界面初始化开始");
             _ = InitializeAfterLoadedAsync();
         };

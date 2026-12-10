@@ -24,7 +24,7 @@ dotnet publish .\MFAAvalonia.Desktop\MFAAvalonia.Desktop.csproj -c Release -r wi
 D:\a-maa-dev\MFAAvalonia\bin\AnyCPU\Release\win-x64\publish
 ```
 
-该输出由 MBCCtools 的 `build_local_gui.ps1` 继续组装为最终桌面运行目录。
+需要可分发的 Windows x64 测试包时，在 MBCCtools 根目录运行 `pwsh -File .\tools\build_local_gui.ps1`。脚本从同级源码重新发布桌面程序，并组装 Python、识别资源和启动脚本。
 
 ## 更新上游
 

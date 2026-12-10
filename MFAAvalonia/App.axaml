@@ -32,6 +32,7 @@
         <styling:FluentAvaloniaTheme />
         <sukiUi:SukiTheme ThemeColor="Blue" />
         <StyleInclude Source="avares://MFAAvalonia.Core/Views/UserControls/HotKeyEditor.axaml" />
+        <StyleInclude Source="avares://MFAAvalonia.Core/Assets/Style/PrecisionComponents.axaml" />
         <StyleInclude Source="avares://AvaloniaEdit/Themes/Fluent/AvaloniaEdit.xaml" />
 
         <Style Selector="Thumb.DashboardGridSplitter">

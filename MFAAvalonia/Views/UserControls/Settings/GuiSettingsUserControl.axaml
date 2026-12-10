@@ -1,4 +1,4 @@
-﻿<UserControl
+<UserControl
     d:DesignHeight="450"
     d:DesignWidth="800"
     mc:Ignorable="d"
@@ -37,7 +37,23 @@
         </ContextMenu>
     </UserControl.Resources>
     <StackPanel>
+        <Border IsVisible="{Binding UsePrecisionAppearance}"
+                Background="{DynamicResource PrecisionSurfaceBrush}" BorderBrush="{DynamicResource PrecisionCardBorderBrush}"
+                BorderThickness="1" CornerRadius="14" Padding="20,16">
+            <StackPanel Spacing="10">
+                <TextBlock Text="外观" FontSize="18" FontWeight="SemiBold" />
+                <WrapPanel Orientation="Horizontal">
+                    <RadioButton GroupName="PrecisionBaseTheme" Content="浅色 · 钛银" Margin="0,0,16,4"
+                                 IsChecked="{Binding BaseTheme, Converter={converters:UniversalEqualityConverter}, ConverterParameter={x:Static ThemeVariant.Light}, Mode=TwoWay}" />
+                    <RadioButton GroupName="PrecisionBaseTheme" Content="深色 · 阳极暗钛" Margin="0,0,16,4"
+                                 IsChecked="{Binding BaseTheme, Converter={converters:UniversalEqualityConverter}, ConverterParameter={x:Static ThemeVariant.Dark}, Mode=TwoWay}" />
+                    <RadioButton GroupName="PrecisionBaseTheme" Content="跟随系统" Margin="0,0,0,4"
+                                 IsChecked="{Binding BaseTheme, Converter={converters:UniversalEqualityConverter}, ConverterParameter={x:Static ThemeVariant.Default}, Mode=TwoWay}" />
+                </WrapPanel>
+            </StackPanel>
+        </Border>
         <StackPanel
+            IsVisible="{Binding !UsePrecisionAppearance}"
             HorizontalAlignment="Center"
             Orientation="Horizontal"
             Spacing="20">
@@ -89,6 +105,7 @@
             </RadioButton>
         </StackPanel>
         <ItemsControl
+            IsVisible="{Binding !UsePrecisionAppearance}"
             HorizontalAlignment="Center"
             ItemsSource="{Binding ThemeItems}"
             Margin="25">
@@ -175,7 +192,7 @@
         </ItemsControl>
         <suki:GlassCard Classes="ScenicPanel" Margin="0,25,0,0" Padding="25">
             <StackPanel Spacing="20">
-                <DockPanel>
+                <DockPanel IsVisible="{Binding !UsePrecisionAppearance}">
                     <Button
                         Command="{Binding CreateCustomThemeCommand}"
                         Content="{markup:I18n {x:Static helper:LangKeys.Custom}}"
@@ -195,7 +212,7 @@
                             TextWrapping="Wrap" />
                     </StackPanel>
                 </DockPanel>
-                <DockPanel>
+                <DockPanel IsVisible="{Binding !UsePrecisionAppearance}">
                     <ComboBox extensions:ComboBoxExtensions.DisableNavigationOnLostFocus="True"
                               DockPanel.Dock="Right"
                               ItemsSource="{Binding AvailableBackgroundStyles}"
@@ -214,7 +231,7 @@
                     </StackPanel>
                 </DockPanel>
 
-                <DockPanel>
+                <DockPanel IsVisible="{Binding !UsePrecisionAppearance}">
                     <ToggleSwitch
                         Classes="Switch"
                         DockPanel.Dock="Right"
@@ -233,7 +250,7 @@
                     </StackPanel>
                 </DockPanel>
 
-                <DockPanel>
+                <DockPanel IsVisible="{Binding !UsePrecisionAppearance}">
                     <ToggleSwitch
                         DockPanel.Dock="Right"
                         IsChecked="{Binding BackgroundTransitions}"

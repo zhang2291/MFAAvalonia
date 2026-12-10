@@ -1,4 +1,4 @@
-﻿using Avalonia;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
@@ -513,11 +513,12 @@ public static partial class Instances
                     gui.BaseTheme = ConfigurationManager.Current.GetValue(ConfigurationKeys.BaseTheme, Avalonia.Styling.ThemeVariant.Light, new System.Collections.Generic.Dictionary<object, Avalonia.Styling.ThemeVariant>
                     {
                         ["Dark"] = Avalonia.Styling.ThemeVariant.Dark,
-                        ["Light"] = Avalonia.Styling.ThemeVariant.Light
+                        ["Light"] = Avalonia.Styling.ThemeVariant.Light,
+                        ["Default"] = Avalonia.Styling.ThemeVariant.Default
                     });
 
                     // 实际应用主题到UI
-                    theme.ChangeBaseTheme(gui.BaseTheme);
+                    gui.ApplyBaseTheme();
                     theme.ChangeColorTheme(gui.CurrentColorTheme);
 
                     var language = LanguageHelper.CurrentLanguage;
@@ -670,7 +671,8 @@ public static partial class Instances
                 if (IsResolved<VersionUpdateSettingsUserControlModel>())
                 {
                     var version = VersionUpdateSettingsUserControlModel;
-                    version.DownloadSourceIndex = ConfigurationManager.Current.GetValue(ConfigurationKeys.DownloadSourceIndex, 1);
+                    version.DownloadSourceIndex = ConfigurationManager.Current.GetValue(
+                        ConfigurationKeys.DownloadSourceIndex, AppModeHelper.IsMbccTools && !OperatingSystem.IsAndroid() ? 0 : 1);
                     version.UIUpdateChannelIndex = ConfigurationManager.Current.GetValue(ConfigurationKeys.UIUpdateChannelIndex, 2);
                     version.ResourceUpdateChannelIndex = ConfigurationManager.Current.GetValue(ConfigurationKeys.ResourceUpdateChannelIndex, 2);
                     version.GitHubToken = SimpleEncryptionHelper.Decrypt(ConfigurationManager.Current.GetValue(ConfigurationKeys.GitHubToken, string.Empty));

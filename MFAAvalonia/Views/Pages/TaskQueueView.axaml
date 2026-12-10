@@ -218,40 +218,8 @@
         </Style>
 
 
-        <!-- TaskToggle 外层悬停放大 -->
-        <Style Selector="Border#TaskToggleBorder, Border#TaskToggleBorder1">
-            <Setter Property="RenderTransformOrigin" Value="50%,50%" />
-            <Setter Property="RenderTransform">
-                <Setter.Value>
-                    <ScaleTransform ScaleX="1" ScaleY="1" />
-                </Setter.Value>
-            </Setter>
-        </Style>
-        
         <Style Selector="Border#TaskToggleBorder:pointerover, Border#TaskToggleBorder1:pointerover">
-            <Setter Property="RenderTransform">
-                <ScaleTransform ScaleX="1.12" ScaleY="1.12" />
-            </Setter>
-            <Setter Property="Background" Value="{DynamicResource SukiPrimaryColor75}" />
-        </Style>
-
-        <!-- 单层流光动画 -->
-        <Style Selector="Border#TaskToggleShineLayer, Border#TaskToggleShineLayer1">
-            <Setter Property="RenderTransform">
-                <Setter.Value>
-                    <TranslateTransform X="-160" />
-                </Setter.Value>
-            </Setter>
-            <Style.Animations>
-                <Animation Duration="0:0:1.8" IterationCount="INFINITE">
-                    <KeyFrame Cue="0%">
-                        <Setter Property="TranslateTransform.X" Value="-160" />
-                    </KeyFrame>
-                    <KeyFrame Cue="100%">
-                        <Setter Property="TranslateTransform.X" Value="160" />
-                    </KeyFrame>
-                </Animation>
-            </Style.Animations>
+            <Setter Property="Opacity" Value="0.86" />
         </Style>
 
         <!-- BasicTight 悬停放大与前景变浅 -->
@@ -621,37 +589,20 @@
                                 CornerRadius="999"
                                 ClipToBounds="True"
                                 Margin="2,0,0,0"
-                                Background="{DynamicResource SukiPrimaryColor}">
+                                Background="{DynamicResource PrecisionPrimaryBrush}">
                             <Grid>
-                                <Border x:Name="TaskToggleShineLayer"
-                                        Width="{Binding Bounds.Width, ElementName=TaskToggleBorder}"
-                                        CornerRadius="999"
-                                        IsHitTestVisible="False"
-                                        HorizontalAlignment="Left">
-                                    <Border.Background>
-                                        <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
-                                            <GradientStop Color="Transparent" Offset="0.0" />
-                                            <GradientStop Color="Transparent" Offset="0.25" />
-                                            <GradientStop Color="#25FFFFFF" Offset="0.45" />
-                                            <GradientStop Color="#50FFFFFF" Offset="0.5" />
-                                            <GradientStop Color="#25FFFFFF" Offset="0.55" />
-                                            <GradientStop Color="Transparent" Offset="0.75" />
-                                            <GradientStop Color="Transparent" Offset="1.0" />
-                                        </LinearGradientBrush>
-                                    </Border.Background>
-                                </Border>
                                 <Button Classes="Flat Rounded"
                                         IsEnabled="{Binding ToggleEnable}"
                                         Command="{Binding ToggleCommand}"
                                         Padding="0,0"
                                         CornerRadius="999"
                                         Background="Transparent"
-                                        Foreground="White">
+                                        Foreground="{DynamicResource PrecisionOnPrimaryBrush}">
                                     <Grid Margin="12 2">
                                         <WrapPanel
                                             IsVisible="{Binding !IsRunning}">
                                             <Path Data="{StaticResource PlayGeometry}"
-                                                  Fill="White"
+                                                  Fill="{DynamicResource PrecisionOnPrimaryBrush}"
                                                   Width="12"
                                                   Height="12"
                                                   Stretch="Uniform"
@@ -663,7 +614,7 @@
                                         <WrapPanel
                                             IsVisible="{Binding IsRunning}">
                                             <Path Data="{StaticResource StopGeometry}"
-                                                  Fill="White"
+                                                  Fill="{DynamicResource PrecisionOnPrimaryBrush}"
                                                   Width="12"
                                                   Height="12"
                                                   Stretch="Uniform"
@@ -761,37 +712,20 @@
                                 CornerRadius="999"
                                 ClipToBounds="True" Height="30"
                                 Margin="2,0,0,0"
-                                Background="{DynamicResource SukiPrimaryColor}">
+                                Background="{DynamicResource PrecisionPrimaryBrush}">
                             <Grid>
-                                <Border x:Name="TaskToggleShineLayer1"
-                                        Width="{Binding Bounds.Width, ElementName=TaskToggleBorder1}"
-                                        CornerRadius="999"
-                                        IsHitTestVisible="False"
-                                        HorizontalAlignment="Left">
-                                    <Border.Background>
-                                        <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
-                                            <GradientStop Color="Transparent" Offset="0.0" />
-                                            <GradientStop Color="Transparent" Offset="0.25" />
-                                            <GradientStop Color="#25FFFFFF" Offset="0.45" />
-                                            <GradientStop Color="#50FFFFFF" Offset="0.5" />
-                                            <GradientStop Color="#25FFFFFF" Offset="0.55" />
-                                            <GradientStop Color="Transparent" Offset="0.75" />
-                                            <GradientStop Color="Transparent" Offset="1.0" />
-                                        </LinearGradientBrush>
-                                    </Border.Background>
-                                </Border>
                                 <Button Classes="Flat Rounded"
                                         IsEnabled="{Binding ToggleEnable}"
                                         Command="{Binding ToggleCommand}"
                                         Padding="0,0"
                                         CornerRadius="999"
                                         Background="Transparent"
-                                        Foreground="White">
+                                        Foreground="{DynamicResource PrecisionOnPrimaryBrush}">
                                     <Grid Margin="12 2">
                                         <WrapPanel
                                             IsVisible="{Binding !IsRunning}">
                                             <Path Data="{StaticResource PlayGeometry}"
-                                                  Fill="White"
+                                                  Fill="{DynamicResource PrecisionOnPrimaryBrush}"
                                                   Width="12"
                                                   Height="12"
                                                   Stretch="Uniform"
@@ -803,7 +737,7 @@
                                         <WrapPanel
                                             IsVisible="{Binding IsRunning}">
                                             <Path Data="{StaticResource StopGeometry}"
-                                                  Fill="White"
+                                                  Fill="{DynamicResource PrecisionOnPrimaryBrush}"
                                                   Width="12"
                                                   Height="12"
                                                   Stretch="Uniform"
@@ -1256,7 +1190,7 @@
                                     </Grid>
                                     <TextBlock Grid.Column="2"
                                                Width="36"
-                                               Text="{Binding RunElapsedText}"
+                                               FontFamily="{DynamicResource PrecisionMonoFontFamily}" Text="{Binding RunElapsedText}"
                                                Foreground="{DynamicResource SukiLowText}"
                                                FontSize="11"
                                                TextAlignment="Right"
@@ -1592,7 +1526,7 @@
                 </dashboard:DashboardCard.HeaderActions>
                 <!-- 日志重新获得焦点时保留当前位置，避免旧的焦点项触发回滚。 -->
                 <ScrollViewer BringIntoViewOnFocusChange="False"
-                              BorderBrush="LightGray"
+                              BorderBrush="{DynamicResource PrecisionOutlineBrush}"
                               BorderThickness="1"
                               ClipToBounds="False"
                               Margin="15,8,10,5"

@@ -86,11 +86,22 @@ public partial class InventoryView : UserControl
     private bool _busy;
     private bool _ready;
     private string _loadedJson = "";
+    private (DateTime LastWriteUtc, long Length)? _loadedStamp;
     private MaaProcessor? _captureProcessor;
     private long _captureGeneration;
     private bool OwnsCapture => _captureProcessor?.IsTaskRunActive == true && _captureProcessor.TaskRunGeneration == _captureGeneration;
     private static bool Running => MaaProcessorManager.Instance.Instances.Any(p => p.IsTaskRunActive);
     private static string SnapshotPath => Path.Combine(AppPaths.DataRoot, "data", "inventory", "latest.json");
+
+    private static async Task<string> ReadSnapshotAsync(FileInfo info)
+    {
+        await using var stream = new FileStream(info.FullName, FileMode.Open, FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete, bufferSize: 4096, useAsync: true);
+        if (stream.Length > InventorySnapshot.MaxFileBytes)
+            throw new InvalidDataException("仓库快照超过 4 MB，请重新采集或选择另一份快照。");
+        using var reader = new StreamReader(stream);
+        return await reader.ReadToEndAsync();
+    }
 
     public InventoryView()
     {
@@ -110,10 +121,11 @@ public partial class InventoryView : UserControl
         };
     }
 
-    private void SetStatus(string? text)
+    private void SetStatus(string? text, bool error = false)
     {
         var visible = !string.IsNullOrWhiteSpace(text);
         StatusBanner.IsVisible = visible;
+        StatusBanner.Classes.Set("error", error);
         StatusText.Text = text ?? "";
     }
 
@@ -145,7 +157,7 @@ public partial class InventoryView : UserControl
                 UnauthorizedAccessException => "无法访问仓库记录，请检查文件读取权限。",
                 IOException => "仓库记录读写失败，文件可能已被移除或正在使用，请刷新后重试。",
                 _ => exception.Message
-            });
+            }, error: true);
             LoggerHelper.Error("仓库资源页面：" + exception.Message, exception);
         }
         finally { _busy = false; UpdateButtons(); }
@@ -153,15 +165,18 @@ public partial class InventoryView : UserControl
 
     private Task Refresh(bool manual = true) => Guard(async () =>
     {
-        if (!File.Exists(SnapshotPath))
+        var info = new FileInfo(SnapshotPath);
+        if (!info.Exists)
         {
             if (_snapshot != null) ClearSnapshot();
             if (manual) SetStatus("连接设备后点击“开始识别”。识别过程不会使用或出售仓库物品。");
             return;
         }
+        var stamp = (info.LastWriteTimeUtc, info.Length);
+        if (!manual && _loadedStamp == stamp) return;
         // Collector atomically replaces latest.json. Keep one in-memory snapshot for UI and exports.
-        var json = await File.ReadAllTextAsync(SnapshotPath);
-        if (json == _loadedJson) return;
+        var json = await ReadSnapshotAsync(info);
+        if (json == _loadedJson) { _loadedStamp = stamp; return; }
         var catalogPath = Path.Combine(AppPaths.DataRoot, "resource", "base", "image", "仓库", "catalog.json");
         var catalogJson = File.Exists(catalogPath) ? await File.ReadAllTextAsync(catalogPath) : null;
         var snapshot = InventorySnapshot.Parse(json, AppPaths.DataRoot, catalogJson);
@@ -175,6 +190,7 @@ public partial class InventoryView : UserControl
         _snapshot = snapshot;
         _rows = rows;
         _loadedJson = json;
+        _loadedStamp = stamp;
         ClearComparisonRows();
         if (ComparisonPanel.IsVisible)
             ComparisonText.Text = "当前快照已更新，请选择历史快照并点击“开始对比”。";
@@ -263,6 +279,7 @@ public partial class InventoryView : UserControl
     private void ClearSnapshot()
     {
         _snapshot = null; _loadedJson = "";
+        _loadedStamp = null;
         ClearComparisonRows();
         ComparisonPanel.IsVisible = false;
         CurrencyCards.ItemsSource = null;
@@ -301,9 +318,12 @@ public partial class InventoryView : UserControl
         ApplyFilter();
     }
 
-    private void ReloadHistorySelector(string? selectFileName = null)
+    private async Task ReloadHistorySelector(string? selectFileName = null)
     {
-        var entries = InventoryHistory.ListEntries(AppPaths.DataRoot);
+        var currentRun = _snapshot?.RunId;
+        var root = AppPaths.DataRoot;
+        var entries = await Task.Run(() => InventoryHistory.ListEntries(root, currentRun));
+        if (!IsLoaded) return;
         HistorySelector.ItemsSource = entries;
         HistorySelector.SelectedItem = selectFileName == null ? null : entries.FirstOrDefault(e => e.FileName == selectFileName);
     }
@@ -316,9 +336,10 @@ public partial class InventoryView : UserControl
         UpdateButtons();
     }
 
-    private async void OnOpenComparison(object? sender, RoutedEventArgs args) => await Guard(() =>
+    private async void OnOpenComparison(object? sender, RoutedEventArgs args) => await Guard(async () =>
     {
-        ReloadHistorySelector();
+        await ReloadHistorySelector();
+        if (!IsLoaded) return;
         ComparisonPanel.IsVisible = true;
         RenamePanel.IsVisible = false;
         DeleteConfirmPanel.IsVisible = false;
@@ -328,7 +349,6 @@ public partial class InventoryView : UserControl
             : "选择历史快照后点击“开始对比”。差值为当前数量减去历史数量。";
         UpdateRarityCounts();
         ApplyFilter();
-        return Task.CompletedTask;
     });
 
     private void OnRenameSnapshot(object? sender, RoutedEventArgs args)
@@ -345,14 +365,15 @@ public partial class InventoryView : UserControl
         RenamePanel.IsVisible = false;
     }
 
-    private async void OnConfirmRename(object? sender, RoutedEventArgs args) => await Guard(() =>
+    private async void OnConfirmRename(object? sender, RoutedEventArgs args) => await Guard(async () =>
     {
-        if (HistorySelector.SelectedItem is not InventoryHistory.Entry entry) return Task.CompletedTask;
+        if (HistorySelector.SelectedItem is not InventoryHistory.Entry entry) return;
         InventoryHistory.Rename(AppPaths.DataRoot, entry.FileName, RenameBox.Text);
         RenamePanel.IsVisible = false;
-        ReloadHistorySelector(entry.FileName);
+        await ReloadHistorySelector(entry.FileName);
+        if (IsLoaded && ComparisonPanel.IsVisible && _comparedFileName == entry.FileName)
+            await CompareSelectedSnapshot();
         SetStatus("已更新历史快照名称。");
-        return Task.CompletedTask;
     });
 
     private void OnDeleteSnapshot(object? sender, RoutedEventArgs args)
@@ -370,12 +391,12 @@ public partial class InventoryView : UserControl
         _pendingDeleteFileName = null;
     }
 
-    private async void OnConfirmDelete(object? sender, RoutedEventArgs args) => await Guard(() =>
+    private async void OnConfirmDelete(object? sender, RoutedEventArgs args) => await Guard(async () =>
     {
         var fileName = _pendingDeleteFileName;
         DeleteConfirmPanel.IsVisible = false;
         _pendingDeleteFileName = null;
-        if (string.IsNullOrEmpty(fileName)) return Task.CompletedTask;
+        if (string.IsNullOrEmpty(fileName)) return;
         InventoryHistory.Delete(AppPaths.DataRoot, fileName);
         if (_comparedFileName == fileName)
         {
@@ -384,12 +405,13 @@ public partial class InventoryView : UserControl
             ApplyFilter();
             ComparisonText.Text = "所对比的历史快照已删除，请重新选择快照。";
         }
-        ReloadHistorySelector();
+        await ReloadHistorySelector();
         SetStatus("已删除历史快照。");
-        return Task.CompletedTask;
     });
 
-    private async void OnCompare(object? sender, RoutedEventArgs args) => await Guard(async () =>
+    private async void OnCompare(object? sender, RoutedEventArgs args) => await Guard(CompareSelectedSnapshot);
+
+    private async Task CompareSelectedSnapshot()
     {
         var current = _snapshot;
         var generation = _comparisonGeneration;
@@ -403,12 +425,14 @@ public partial class InventoryView : UserControl
         // Only selected, enumerated filenames are accepted; history is never an arbitrary file picker.
         if (!InventoryHistory.List(AppPaths.DataRoot).Contains(fileName))
             throw new InvalidDataException("所选历史快照已不可用，请关闭对比后重新选择。");
-        var json = await File.ReadAllTextAsync(InventoryHistory.Resolve(AppPaths.DataRoot, fileName));
+        var json = await ReadSnapshotAsync(new FileInfo(InventoryHistory.Resolve(AppPaths.DataRoot, fileName)));
         var catalogPath = Path.Combine(AppPaths.DataRoot, "resource", "base", "image", "仓库", "catalog.json");
         var catalog = File.Exists(catalogPath) ? await File.ReadAllTextAsync(catalogPath) : null;
         // Closing the panel while the file is loading must not restore comparison results afterwards.
         if (!ComparisonPanel.IsVisible || generation != _comparisonGeneration || !ReferenceEquals(current, _snapshot)) return;
         var history = InventorySnapshot.Parse(json, AppPaths.DataRoot, catalog);
+        if (!string.IsNullOrWhiteSpace(current.RunId) && string.Equals(current.RunId, history.RunId, StringComparison.Ordinal))
+            throw new InvalidDataException("所选快照与当前快照相同，请选择另一份历史记录。");
         var comparison = InventoryComparison.Compare(history, current);
         ClearComparisonRows();
         _comparedFileName = fileName;
@@ -425,7 +449,7 @@ public partial class InventoryView : UserControl
             + comparison.Notice;
         UpdateRarityCounts();
         ApplyFilter();
-    });
+    }
 
     private static string DisplayTime(string timestamp) => DateTimeOffset.TryParse(timestamp, out var time)
         ? time.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") : timestamp;

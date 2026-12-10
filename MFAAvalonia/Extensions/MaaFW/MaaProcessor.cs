@@ -672,6 +672,13 @@ public class MaaProcessor
     private CancellationTokenSource? _detachedScreenshotCleanupCancellationTokenSource;
     private Task? _detachedScreenshotCleanupTask;
     public MaaTasker? ScreenshotTasker => _screenshotTasker;
+    private string? _loadedMbccResourceRevision;
+
+    private static string? CurrentMbccResourceRevision() =>
+        AppModeHelper.IsMbccTools && !OperatingSystem.IsAndroid()
+            ? MbccResourceRevision.Capture(AppPaths.DataRoot)
+            : null;
+
     public void SetTasker(MaaTasker? maaTasker = null, bool requireAllStopped = false)
     {
         ResetActionFailedCount();
@@ -679,6 +686,7 @@ public class MaaProcessor
         {
             var oldTasker = MaaTasker;
             MaaTasker = null; // 先设置为 null，防止重复释放
+            _loadedMbccResourceRevision = null;
             var taskerStopped = true;
 
             if (oldTasker != null)
@@ -983,7 +991,7 @@ public class MaaProcessor
             if (tasker.IsRunning || tasker.IsStopping)
                 return true;
 
-            return controller.IsConnected;
+            return controller.IsConnected && _loadedMbccResourceRevision == CurrentMbccResourceRevision();
         }
         catch (ObjectDisposedException)
         {
@@ -1054,30 +1062,35 @@ public class MaaProcessor
             token.ThrowIfCancellationRequested();
             if (MaaTasker != null && !HasReusableMainTasker())
             {
-                LoggerHelper.Warning("主任务执行器已断连或设备配置已变化，准备重新初始化。");
+                LoggerHelper.Warning("主任务执行器已断连，或设备、资源已变化，准备重新初始化。");
                 SetTasker();
             }
 
+            var initialize = MaaTasker == null;
+            var revision = initialize ? CurrentMbccResourceRevision() : null;
             var tuple = MaaTasker != null ? (MaaTasker, false, true) : await InitializeMaaTasker(token);
             if (tuple.Item1 == null)
                 return tuple;
 
-            if (MatchesCurrentAdbSelection(tuple.Item1.Controller))
+            if (MatchesCurrentAdbSelection(tuple.Item1.Controller) &&
+                (!initialize || revision == CurrentMbccResourceRevision()))
             {
                 if (MaaTasker == null)
                 {
                     SetTasker(tuple.Item1);
+                    _loadedMbccResourceRevision = revision;
                     await PrewarmScreenshotTaskerAsync(token);
                 }
 
-                if (MatchesCurrentAdbSelection(tuple.Item1.Controller))
+                if (MatchesCurrentAdbSelection(tuple.Item1.Controller) &&
+                    (!initialize || revision == CurrentMbccResourceRevision()))
                 {
                     ViewModel?.SetConnected(tuple.Item1.Controller?.IsConnected == true);
                     return tuple;
                 }
             }
 
-            LoggerHelper.Info("ADB 设备配置在连接期间发生变化，释放过期连接并重新初始化。");
+            LoggerHelper.Info("设备配置或资源在初始化期间发生变化，释放过期连接并重新初始化。");
             SetTasker(tuple.Item1);
             SetTasker();
             tuple.Item1.Dispose();
@@ -2680,7 +2693,8 @@ public class MaaProcessor
 
     public static bool ReloadInterfaceAndTasks(out string message)
     {
-        if (Processors.Any(processor => processor.IsTaskRunActive || processor.TaskQueue.Count > 0))
+        var processors = Processors.ToList();
+        if (processors.Any(processor => processor.IsTaskRunActive || processor.TaskQueue.Count > 0))
         {
             message = "当前有任务正在执行，请先停止任务后再应用资源配置。";
             return false;
@@ -2702,13 +2716,13 @@ public class MaaProcessor
             }
             _interfaceLoadErrorShown = false;
 
-            var snapshots = Processors.ToDictionary(
+            var snapshots = processors.ToDictionary(
                 processor => processor,
                 processor => processor.ViewModel?.TaskItemViewModels
                     .Where(item => !item.IsResourceOptionItem)
                     .ToList() ?? new List<DragItemViewModel>());
 
-            foreach (var processor in Processors.ToList())
+            foreach (var processor in processors)
             {
                 processor.SetTasker();
                 processor._taskLoader = null;
@@ -2717,10 +2731,11 @@ public class MaaProcessor
 
             Interface = loaded;
 
-            foreach (var processor in Processors.ToList())
+            foreach (var processor in processors)
             {
                 var oldItems = new Collection<DragItemViewModel>(snapshots[processor]);
-                processor.InitializeData(oldItems);
+                if (!processor.InitializeData(oldItems))
+                    throw new InvalidOperationException($"实例 {processor.InstanceId} 未能加载更新后的任务。");
                 processor.ViewModel?.RefreshPresets();
             }
 
@@ -2968,8 +2983,17 @@ public class MaaProcessor
             Instances.RootViewModel.ShowResourceKeyAndFallBack(name, back);
         if (!string.IsNullOrWhiteSpace(version) && !version.Equals("debug", StringComparison.OrdinalIgnoreCase))
         {
-            Instances.RootViewModel.ShowResourceVersion(version);
-            Instances.VersionUpdateSettingsUserControlModel.ResourceVersion = version;
+            var displayVersion = version;
+            if (AppModeHelper.IsMbccTools && !OperatingSystem.IsAndroid())
+            {
+                try { displayVersion = MbccResourceManifest.ReadInstalledVersion(AppPaths.DataRoot) ?? version; }
+                catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException)
+                {
+                    LoggerHelper.Warning($"无法读取资源版本标记：{error.Message}");
+                }
+            }
+            Instances.RootViewModel.ShowResourceVersion(displayVersion);
+            Instances.VersionUpdateSettingsUserControlModel.ResourceVersion = displayVersion;
 
             // 首次初始化时，根据资源版本自动设置更新来源
             // 优先级：内测(Alpha=0) > 公测(Beta=1) > 稳定(Stable=2)
@@ -3667,18 +3691,10 @@ public class MaaProcessor
             {
                 // Reloading may replace row objects and resource entries. Rebind each requested
                 // occurrence, keeping intentionally duplicated tasks distinct without new IDs.
-                var fresh = ViewModel?.TaskItemViewModels.Where(item => !item.IsResourceOptionItem).ToList() ?? [];
-                var rebound = new List<DragItemViewModel>();
-                foreach (var requested in dragItemViewModels)
-                {
-                    var name = requested.InterfaceItem?.Name;
-                    var oldMatches = currentTasks.Where(item => !item.IsResourceOptionItem
-                        && item.InterfaceItem?.Name == name).ToList();
-                    var occurrence = oldMatches.IndexOf(requested);
-                    var replacement = occurrence >= 0
-                        ? fresh.Where(item => item.InterfaceItem?.Name == name).ElementAtOrDefault(occurrence) : null;
-                    if (replacement != null) rebound.Add(replacement);
-                }
+                var original = currentTasks.Where(item => !item.IsResourceOptionItem).ToList();
+                var fresh = ViewModel?.TaskItemViewModels.Where(item => !item.IsResourceOptionItem) ?? [];
+                var rebound = TaskRequestRebinding.Rebind(dragItemViewModels, original, fresh,
+                    item => item.InterfaceItem?.Name, keepStandalone: ignoreCheckedState);
                 tasks = FilterExecutableTasks(rebound, ignoreCheckedState);
             }
 

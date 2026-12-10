@@ -195,7 +195,8 @@ public partial class VersionUpdateSettingsUserControlModel : ViewModelBase
         new(LangKeys.MirrorChyan),
     ];
 
-    [ObservableProperty] private int _downloadSourceIndex = ConfigurationManager.Current.GetValue(ConfigurationKeys.DownloadSourceIndex, 1);
+    [ObservableProperty] private int _downloadSourceIndex = ConfigurationManager.Current.GetValue(
+        ConfigurationKeys.DownloadSourceIndex, AppModeHelper.IsMbccTools && !OperatingSystem.IsAndroid() ? 0 : 1);
 
     partial void OnDownloadSourceIndexChanged(int value)
     {

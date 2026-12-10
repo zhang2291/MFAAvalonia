@@ -103,6 +103,21 @@ try
     File.WriteAllText(Path.Combine(historyFolder, "nested", "nested.json"), "{}");
     Check(InventoryHistory.List(historyRoot).SequenceEqual(new[] { "20261024.json", "20261023.json" }), "History ordering or folder boundary incorrect.");
     Check(InventoryHistory.Resolve(historyRoot, "20261023.json") == Path.Combine(historyFolder, "20261023.json"), "Valid history path rejected.");
+    File.WriteAllText(Path.Combine(historyFolder, "20261025.json"), "{invalid");
+    using (var oversized = File.Create(Path.Combine(historyFolder, "20261026.json")))
+        oversized.SetLength(InventorySnapshot.MaxFileBytes + 1);
+    File.WriteAllText(Path.Combine(historyFolder, "notes old.json"), data.ToString());
+    var currentHistory = (JObject)laterData.DeepClone();
+    currentHistory["run_id"] = "current-run";
+    currentHistory["captured_at"] = "2026-10-24T11:00:00+08:00";
+    currentHistory["status"] = "partial";
+    File.WriteAllText(Path.Combine(historyFolder, "20261024.json"), currentHistory.ToString());
+    InventoryHistory.Rename(historyRoot, "20261024.json", "对比样本");
+    var entries = InventoryHistory.ListEntries(historyRoot);
+    Check(entries.Count == 2 && entries[0].DisplayText.StartsWith("对比样本 · ") &&
+        entries[0].DisplayText.EndsWith(" · 部分完成"), "Snapshot metadata or invalid-file filtering is incorrect.");
+    Check(InventoryHistory.ListEntries(historyRoot, "current-run").Single().FileName == "20261023.json",
+        "The current snapshot must be skipped by its embedded run identity.");
     foreach (var invalidName in new[] { "../latest.json", "..\\latest.json", "C:\\outside.json", "nested/nested.json", "notes.txt", "20261023.json:stream", "" })
     {
         try { InventoryHistory.Resolve(historyRoot, invalidName); throw new Exception("Unsafe history accepted: " + invalidName); }

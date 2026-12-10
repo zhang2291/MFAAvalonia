@@ -293,7 +293,7 @@
                               ColumnSpacing="6"
                               VerticalAlignment="Center">
                             <Ellipse Width="7" Height="7"
-                                     Fill="LimeGreen"
+                                     Fill="{DynamicResource PrecisionSuccessContentBrush}"
                                      IsVisible="{Binding IsRunning}"
                                      VerticalAlignment="Center"
                                      Classes="PulseAnimation" />
