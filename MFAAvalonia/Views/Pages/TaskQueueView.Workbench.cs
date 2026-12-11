@@ -3,6 +3,9 @@ using System.Diagnostics;
 using System.IO;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using MaaFramework.Binding;
+using MFAAvalonia.Extensions.MaaFW;
+using MFAAvalonia.ViewModels.Pages;
 
 namespace MFAAvalonia.Views.Pages;
 
@@ -15,12 +18,12 @@ public partial class TaskQueueView
     private async void OpenPipelineWorkbench(object? sender, RoutedEventArgs e)
     {
         var item = (sender as MenuItem)?.DataContext as MFAAvalonia.Helper.ValueType.DragItemViewModel ?? _lastTaskMenuItem;
-        await LaunchWorkbench(item?.InterfaceItem?.Entry,false);
+        await LaunchWorkbench(item?.InterfaceItem?.Entry,false,item?.OwnerViewModel);
     }
 
     private async void OpenNewRecordingWorkbench(object? sender, RoutedEventArgs e) => await LaunchWorkbench(null,true);
 
-    private async System.Threading.Tasks.Task LaunchWorkbench(string? entry,bool recordNew)
+    private async System.Threading.Tasks.Task LaunchWorkbench(string? entry,bool recordNew,TaskQueueViewModel? taskOwner=null)
     {
         if (!OperatingSystem.IsWindows()) return;
         var root = AppContext.BaseDirectory;
@@ -46,6 +49,34 @@ public partial class TaskQueueView
             info.ArgumentList.Add("--project");info.ArgumentList.Add(root);
             if(recordNew)info.ArgumentList.Add("--record-new");
             if (!string.IsNullOrWhiteSpace(entry)){info.ArgumentList.Add("--entry");info.ArgumentList.Add(entry);}
+            var viewModel = taskOwner ?? DataContext as TaskQueueViewModel;
+            if (viewModel?.CurrentController == MaaControllerTypes.Adb
+                && viewModel.CurrentDevice is AdbDeviceInfo device
+                && !string.IsNullOrWhiteSpace(device.AdbSerial))
+            {
+                info.ArgumentList.Add("--adb-serial");
+                info.ArgumentList.Add(device.AdbSerial);
+                if (!string.IsNullOrWhiteSpace(device.AdbPath))
+                {
+                    info.ArgumentList.Add("--adb-path");
+                    info.ArgumentList.Add(device.AdbPath);
+                }
+                var snapshot = AdbControllerSnapshot.Capture(viewModel.Processor.Config.AdbDevice);
+                var sameDevice = string.Equals(snapshot.AdbSerial, device.AdbSerial, StringComparison.Ordinal)
+                    && string.Equals(snapshot.AdbPath, device.AdbPath, StringComparison.OrdinalIgnoreCase);
+                var screenCap = sameDevice ? snapshot.ScreenCap : device.ScreencapMethods;
+                var input = sameDevice ? snapshot.Input : device.InputMethods;
+                var configJson = sameDevice ? snapshot.Config : device.Config;
+                info.ArgumentList.Add("--adb-screen-cap");
+                info.ArgumentList.Add(((ulong)screenCap).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                info.ArgumentList.Add("--adb-input");
+                info.ArgumentList.Add(((ulong)input).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                if (!string.IsNullOrWhiteSpace(configJson))
+                {
+                    info.ArgumentList.Add("--adb-config");
+                    info.ArgumentList.Add(configJson);
+                }
+            }
             var resourceStamp = Path.Combine(Path.GetTempPath(),"mbcc-workbench-"+Guid.NewGuid().ToString("N")+".done");
             info.ArgumentList.Add("--receipt");info.ArgumentList.Add(resourceStamp);
             using var child = Process.Start(info) ?? throw new InvalidOperationException("未能启动工作台。");
