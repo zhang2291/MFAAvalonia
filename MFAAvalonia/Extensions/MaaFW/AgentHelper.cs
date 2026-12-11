@@ -298,6 +298,16 @@ public static class AgentHelper
             MaaProcessorManager.Instance.GetInstanceName(processor.InstanceId) ?? string.Empty;
         ApplyChildProcessEncodingEnvironmentVariables(startInfo, isPythonProcess);
         ApplyPiEnvironmentVariables(startInfo, processor);
+        // Keep the Windows MBCCtools Python agent on the same native protocol as its desktop client.
+        // Scope the override to this child process; respect an explicitly chosen native directory.
+        if (isPythonProcess && OperatingSystem.IsWindows() && AppModeHelper.IsMbccTools
+            && (!startInfo.Environment.TryGetValue("MAAFW_BINARY_PATH", out var specifiedNative) || string.IsNullOrWhiteSpace(specifiedNative)))
+        {
+            var native = Path.Combine(AppContext.BaseDirectory, "runtimes",
+                RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.Arm64 ? "win-arm64" : "win-x64", "native");
+            if (File.Exists(Path.Combine(native, "MaaAgentServer.dll")) && File.Exists(Path.Combine(native, "MaaFramework.dll")))
+                startInfo.Environment["MAAFW_BINARY_PATH"] = native;
+        }
 
         LoggerHelper.Info(
             $"Agent 启动命令：{program} {(shouldAddUnbufferedFlag ? "-u " : "")}{string.Join(" ", replacedArgs)} {ctx.Client.Id} "

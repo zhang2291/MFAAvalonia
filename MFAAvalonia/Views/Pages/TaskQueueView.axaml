@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="UTF-8"?>
+<?xml version="1.0" encoding="UTF-8"?>
 
 <UserControl d:DesignHeight="450"
              d:DesignWidth="800"
@@ -17,6 +17,7 @@
              xmlns:controls="clr-namespace:MFAAvalonia.Views.UserControls"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:mdxaml="https://github.com/whistyun/Markdown.Avalonia"
+             xmlns:home="using:MFAAvalonia.Views.Pages"
              xmlns:pages="clr-namespace:MFAAvalonia.ViewModels.Pages"
              xmlns:suki="https://github.com/kikipoulet/SukiUI"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -66,6 +67,7 @@
                 </MenuItem.Icon>
             </MenuItem>
             <Separator />
+            <MenuItem Click="OpenPipelineWorkbench" Header="在 Pipeline 工作台编辑" />
             <MenuItem x:Name="TaskMenuRemark"
                       Click="EditTaskRemark"
                       Header="{markup:I18n {x:Static helper:LangKeys.TaskRemarkMenu}}">
@@ -1118,8 +1120,15 @@
                         </Button>
                     </StackPanel>
                 </dashboard:DashboardCard.HeaderActions>
-                <Grid>
-                    <ListBox Classes="Fluent"
+                <Grid RowDefinitions="Auto,*">
+                    <Button x:Name="NewRecordingWorkbenchButton"
+                            IsVisible="{x:Static home:TaskQueueView.HasRecordingWorkbench}"
+                            Click="OpenNewRecordingWorkbench"
+                            IsEnabled="{Binding !IsRunning}"
+                            Content="录制新任务"
+                            Margin="0,4,0,6"
+                            ToolTip.Tip="打开独立录制页，不选择或执行现有任务" />
+                    <ListBox Grid.Row="1" Classes="Fluent"
                              DragDrop.AllowDrop="{Binding Idle,Source={x:Static helper:Instances.RootViewModel}}"
                              extensions:DragDropExtensions.EnableDragDrop="True"
                              extensions:DragDropExtensions.DragStartThreshold="2"
